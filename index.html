@@ -187,7 +187,8 @@
       .actions-inner { grid-template-columns: 1.4fr 1fr; }
     }
 
-    button {
+    button,
+    a.btn {
       font: inherit;
       font-weight: 600;
       border: 0;
@@ -195,18 +196,28 @@
       padding: 0.95rem 1rem;
       cursor: pointer;
       min-height: 48px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      text-align: center;
+      -webkit-tap-highlight-color: transparent;
     }
-    button.primary {
+    button.primary,
+    a.btn.primary {
       background: var(--teal);
       color: #fffaf3;
     }
-    button.primary:hover { background: var(--teal-dark); }
-    button.secondary {
+    button.primary:hover,
+    a.btn.primary:hover { background: var(--teal-dark); }
+    button.secondary,
+    a.btn.secondary {
       background: #fff;
       color: var(--teal-dark);
       border: 1px solid #cfc4b3;
     }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button:disabled,
+    a.btn[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 
     .toast {
       display: none;
@@ -391,7 +402,7 @@
       <h2>Answers ready</h2>
       <p id="success-text">If WhatsApp opened, send the pre-filled message to the person who shared this form with you. If it did not, use the buttons below.</p>
       <div class="actions-inner" style="position:static;background:none;padding:0;margin-top:0.8rem;">
-        <button type="button" class="primary" id="wa-again">Open WhatsApp again</button>
+        <a class="btn primary" id="wa-again" href="https://wa.me/917010029710">Open WhatsApp again</a>
         <button type="button" class="secondary" id="copy-again">Copy answers</button>
       </div>
     </div>
@@ -400,56 +411,62 @@
   <div class="actions" id="sticky-actions">
     <div class="toast" id="toast" role="status"></div>
     <div class="actions-inner">
-      <button type="button" class="primary" id="send-wa">Send answers on WhatsApp</button>
+      <a class="btn primary" id="send-wa" href="https://wa.me/917010029710">Send answers on WhatsApp</a>
       <button type="button" class="secondary" id="copy-btn">Copy answers</button>
     </div>
-    <p class="fineprint">WhatsApp will open with your answers ready to send. Choose the chat yourself — no number is pre-selected. This page can later be moved to the digibillmate domain.</p>
+    <p class="fineprint">This opens WhatsApp with your answers ready to send. You can also copy the answers and paste them. This page can later be moved to the digibillmate domain.</p>
   </div>
 
   <script>
     (function () {
+      // Digits only, with 91 country code. Leave empty to open WhatsApp's share sheet (wa.me/?text=).
+      var WA_NUMBER = "917010029710";
+      var MAX_WA_URL = 1800;
+
       var form = document.getElementById("quiz");
       var toast = document.getElementById("toast");
       var success = document.getElementById("success");
       var sticky = document.getElementById("sticky-actions");
       var successText = document.getElementById("success-text");
+      var sendLink = document.getElementById("send-wa");
+      var againLink = document.getElementById("wa-again");
       var lastMessage = "";
 
       var labels = {
-        name: "Your name",
-        photo_note: "Logo and photos note",
-        q1: "1. What are your top 3 services that bring the most profit? (e.g. ceramic coating, PPF, detailing, wash, painting)",
-        q2: "2. What are the approximate prices or packages for these services?",
-        q3: "3. Any current offers or discounts?",
-        q4: "4. Which areas do most of your customers come from? (Pallavaram, Chromepet, Tambaram, all of Chennai?)",
-        q5: "5. Do you offer pickup/doorstep service, or studio only?",
-        q6: "6. How many cars can you handle per day, and how many coating/PPF jobs per week?",
-        q7: "7. Which ceramic/PPF brands do you use?",
-        q8: "8. How much do you spend on Google Ads per month?",
-        q9: "9. Who manages your ads now, and since when?",
-        q10: "10. What's working well and what isn't, in your view?",
-        q11: "11. Can you give me Standard access to your Google Ads account? (No billing access needed. Payment stays with you.)",
-        q12: "12. Is 99911 18227 also your WhatsApp number? Who answers calls, and at what times?",
-        q13: "13. What counts as a good lead for you: phone call, WhatsApp message, or walk-in?",
-        q14: "14. Roughly how many new customers do you get from Google each month?",
-        q15: "15. Your website is currently not working. Do you plan to fix it, or would you like a simple one-page site for ads?",
-        q16: "16. Do you have Instagram or Facebook pages? Please share the links.",
-        q17: "17. Can you share your logo and some before/after photos of your work?"
+        name: "Name",
+        photo_note: "Photo/logo note",
+        q1: "1. Top 3 profitable services",
+        q2: "2. Prices / packages",
+        q3: "3. Current offers",
+        q4: "4. Customer areas",
+        q5: "5. Pickup or studio only",
+        q6: "6. Capacity (cars/day, coating-PPF/week)",
+        q7: "7. Ceramic/PPF brands",
+        q8: "8. Monthly Google Ads spend",
+        q9: "9. Who manages ads, since when",
+        q10: "10. What's working / not",
+        q11: "11. Standard access to Google Ads?",
+        q12: "12. Is 99911 18227 on WhatsApp? Who answers, when?",
+        q13: "13. Good lead (call / WhatsApp / walk-in)",
+        q14: "14. New Google customers / month",
+        q15: "15. Fix website or one-page site?",
+        q16: "16. Instagram / Facebook links",
+        q17: "17. Logo and before/after photos"
       };
+      var labelOrder = ["name","photo_note","q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13","q14","q15","q16","q17"];
 
       function val(id) {
         var el = document.getElementById(id);
         return el ? String(el.value || "").trim() : "";
       }
 
-      function chosen(name, isMulti) {
+      function chosen(name) {
         var nodes = form.querySelectorAll("input[name='" + name + "']");
         var out = [];
-        nodes.forEach(function (n) {
-          if (n.checked) out.push(n.value);
-        });
-        if (!out.length) return "";
-        return out.join(isMulti ? ", " : "");
+        for (var i = 0; i < nodes.length; i++) {
+          if (nodes[i].checked) out.push(nodes[i].value);
+        }
+        return out.join(", ");
       }
 
       function combine(choice, details) {
@@ -473,7 +490,7 @@
           q10: val("q10"),
           q11: combine(chosen("q11_choice"), val("q11_details")),
           q12: val("q12"),
-          q13: combine(chosen("q13_choice", true), val("q13_details")),
+          q13: combine(chosen("q13_choice"), val("q13_details")),
           q14: val("q14"),
           q15: combine(chosen("q15_choice"), val("q15_details")),
           q16: val("q16"),
@@ -483,17 +500,46 @@
 
       function buildMessage() {
         var a = answers();
-        var lines = [
-          "46 Circuits Auto Spa — answers for the Google Ads plan",
-          ""
-        ];
-        Object.keys(labels).forEach(function (key) {
-          lines.push(labels[key]);
-          lines.push(a[key] ? a[key] : "(no answer)");
-          lines.push("");
-        });
+        var lines = ["46 Circuits Ads answers"];
+        for (var i = 0; i < labelOrder.length; i++) {
+          var key = labelOrder[i];
+          var value = a[key] || "—";
+          lines.push(labels[key] + ": " + value);
+        }
         lines.push("Please also send logo and before/after photos on WhatsApp, if you have them.");
-        return lines.join("\n").trim();
+        return lines.join("\n");
+      }
+
+      function waNumber() {
+        return String(WA_NUMBER || "").replace(/\D/g, "");
+      }
+
+      function waUrl(message) {
+        var num = waNumber();
+        var base = num ? "https://wa.me/" + num + "?text=" : "https://wa.me/?text=";
+        return base + encodeURIComponent(message);
+      }
+
+      function trimToUrlLimit(message) {
+        if (waUrl(message).length <= MAX_WA_URL) return message;
+        var note = "\n(truncated — full answers were copied)";
+        var lo = 0;
+        var hi = message.length;
+        var best = "46 Circuits Ads answers" + note;
+        while (lo <= hi) {
+          var mid = (lo + hi) >> 1;
+          var cut = message.slice(0, mid);
+          var sp = cut.lastIndexOf("\n");
+          if (sp > 40) cut = cut.slice(0, sp);
+          var candidate = cut + note;
+          if (waUrl(candidate).length <= MAX_WA_URL) {
+            best = candidate;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        return best;
       }
 
       function showToast(msg, isError) {
@@ -515,40 +561,44 @@
         return true;
       }
 
-      function openWhatsApp(message) {
-        var url = "https://wa.me/?text=" + encodeURIComponent(message);
-        // Many browsers cap around 2000–8000 characters. Stay conservative.
-        if (url.length > 1800) {
-          return { ok: false, url: url, tooLong: true };
+      function copyTextSync(message) {
+        try {
+          var area = document.createElement("textarea");
+          area.value = message;
+          area.setAttribute("readonly", "");
+          area.style.position = "fixed";
+          area.style.left = "-9999px";
+          document.body.appendChild(area);
+          area.select();
+          area.setSelectionRange(0, message.length);
+          var ok = document.execCommand("copy");
+          document.body.removeChild(area);
+          if (ok) return true;
+        } catch (e1) {}
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(message).catch(function () {});
         }
-        var opened = window.open(url, "_blank");
-        return { ok: true, url: url, opened: !!opened, tooLong: false };
+        return false;
       }
 
-      async function copyText(message) {
-        try {
-          await navigator.clipboard.writeText(message);
-          return true;
-        } catch (err) {
-          try {
-            var area = document.createElement("textarea");
-            area.value = message;
-            area.setAttribute("readonly", "");
-            area.style.position = "fixed";
-            area.style.left = "-9999px";
-            document.body.appendChild(area);
-            area.select();
-            var ok = document.execCommand("copy");
-            document.body.removeChild(area);
-            return ok;
-          } catch (e2) {
-            return false;
-          }
+      function copyText(message, done) {
+        var ok = copyTextSync(message);
+        if (ok) {
+          if (done) done(true);
+          return;
         }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(message).then(function () {
+            if (done) done(true);
+          }).catch(function () {
+            if (done) done(false);
+          });
+          return;
+        }
+        if (done) done(false);
       }
 
       function showSuccess(text) {
-        lastMessage = buildMessage();
         successText.textContent = text;
         success.classList.add("show");
         sticky.classList.add("hidden");
@@ -556,52 +606,76 @@
         success.scrollIntoView({ behavior: "smooth", block: "start" });
       }
 
-      document.getElementById("send-wa").addEventListener("click", async function () {
-        if (!requireName()) return;
+      function prepareWhatsApp() {
         lastMessage = buildMessage();
-        var result = openWhatsApp(lastMessage);
-        if (result.tooLong) {
-          var copied = await copyText(lastMessage);
-          window.open("https://wa.me/", "_blank");
-          showSuccess(copied
-            ? "Your answers were copied because they are a bit long for a WhatsApp link. Paste them into the WhatsApp chat with the person who shared this form."
-            : "WhatsApp opened. Your answers were also ready, but they are too long for an automatic pre-fill. Use Copy answers, then paste them into the chat.");
+        var compact = trimToUrlLimit(lastMessage);
+        copyTextSync(lastMessage);
+        var url = waUrl(compact);
+        sendLink.setAttribute("href", url);
+        againLink.setAttribute("href", url);
+        return { url: url, message: lastMessage, compact: compact };
+      }
+
+      function goToWhatsApp(anchor, event) {
+        if (!requireName()) {
+          if (event) event.preventDefault();
+          return false;
+        }
+        var prepared = prepareWhatsApp();
+        // Same-tab navigation works in Android Chrome and in-app browsers
+        // (window.open is often blocked in WhatsApp's webview).
+        if (event) event.preventDefault();
+        window.location.href = prepared.url;
+        return true;
+      }
+
+      sendLink.addEventListener("click", function (event) {
+        goToWhatsApp(sendLink, event);
+      });
+
+      againLink.addEventListener("click", function (event) {
+        // Name already collected if they reached the success screen.
+        if (!lastMessage) {
+          goToWhatsApp(againLink, event);
           return;
         }
-        showSuccess("If WhatsApp opened, send the pre-filled message to the person who shared this form with you. If it did not, tap Open WhatsApp again, or copy the answers and paste them.");
+        var compact = trimToUrlLimit(lastMessage);
+        copyTextSync(lastMessage);
+        var url = waUrl(compact);
+        againLink.setAttribute("href", url);
+        if (event) event.preventDefault();
+        window.location.href = url;
       });
 
-      document.getElementById("copy-btn").addEventListener("click", async function () {
+      document.getElementById("copy-btn").addEventListener("click", function () {
         if (!requireName()) return;
         lastMessage = buildMessage();
-        var copied = await copyText(lastMessage);
-        if (copied) {
-          showToast("Answers copied. You can paste them into WhatsApp or a message.");
-        } else {
-          showToast("Could not copy automatically. Use Send answers on WhatsApp instead.", true);
-        }
+        copyText(lastMessage, function (copied) {
+          if (copied) showToast("Answers copied. You can paste them into WhatsApp or a message.");
+          else showToast("Could not copy automatically. Use Send answers on WhatsApp instead.", true);
+        });
       });
 
-      document.getElementById("wa-again").addEventListener("click", async function () {
+      document.getElementById("copy-again").addEventListener("click", function () {
         var message = lastMessage || buildMessage();
-        var result = openWhatsApp(message);
-        if (result.tooLong) {
-          await copyText(message);
-          window.open("https://wa.me/", "_blank");
-          showToast("Answers copied. Paste them into the WhatsApp chat.");
-        }
-      });
-
-      document.getElementById("copy-again").addEventListener("click", async function () {
-        var message = lastMessage || buildMessage();
-        var copied = await copyText(message);
-        showToast(copied ? "Answers copied." : "Could not copy automatically.", !copied);
+        copyText(message, function (copied) {
+          showToast(copied ? "Answers copied." : "Could not copy automatically.", !copied);
+        });
       });
 
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        document.getElementById("send-wa").click();
+        goToWhatsApp(sendLink, e);
       });
+
+      // Expose helpers for automated checks (harmless in production).
+      window.__waForm = {
+        WA_NUMBER: WA_NUMBER,
+        buildMessage: buildMessage,
+        waUrl: waUrl,
+        trimToUrlLimit: trimToUrlLimit,
+        prepareWhatsApp: prepareWhatsApp
+      };
     })();
   </script>
 </body>

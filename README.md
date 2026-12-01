@@ -14,16 +14,16 @@ This can later be moved to a digibillmate domain (DNS/hosting was not available 
 
 ## How answers are received
 
-There is no email inbox or private dashboard attached, because no email or form-backend account was available in this environment.
-
-The owner taps **Send answers on WhatsApp**. That opens WhatsApp’s share sheet with all answers pre-filled (no phone number is hard-coded). They send the message to the person who shared the link.
+The owner taps **Send answers on WhatsApp**. That opens a WhatsApp chat with 917010029710, answers pre-filled, ready to send.
 
 They can also tap **Copy answers** and paste the same text into WhatsApp, SMS, or email.
+
+The destination number is set in one constant, `WA_NUMBER`, in `index.html`. If that constant is left empty, the page opens WhatsApp’s share sheet (`wa.me/?text=`) instead.
 
 ## Limits
 
 - GitHub Pages stays up as long as this public repository exists.
-- Very long answers may be too long for a pre-filled WhatsApp link; the page then copies the text and asks them to paste it.
+- The pre-filled WhatsApp text is kept compact (short question labels). If answers are extremely long, the link text is trimmed so the URL stays under about 1800 characters, and the full answers are copied first.
 - Logo and photos are not uploaded here; they should be sent on WhatsApp.
 
 ## Source
