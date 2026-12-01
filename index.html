@@ -46,7 +46,7 @@
     .wrap {
       width: min(720px, calc(100% - 1.5rem));
       margin: 0 auto;
-      padding: 1.25rem 0 8.5rem;
+      padding: 1.25rem 0 12.5rem;
     }
 
     header.hero {
@@ -183,8 +183,10 @@
       background: linear-gradient(180deg, transparent, var(--bg-2) 28%);
     }
     .actions-inner { display: grid; gap: 0.5rem; }
+    .actions-inner .btn.primary,
+    .actions-inner button.primary { grid-column: 1 / -1; }
     @media (min-width: 560px) {
-      .actions-inner { grid-template-columns: 1.4fr 1fr; }
+      .actions-inner { grid-template-columns: 1fr 1fr; }
     }
 
     button,
@@ -402,7 +404,8 @@
       <h2>Answers ready</h2>
       <p id="success-text">If WhatsApp opened, send the pre-filled message to the person who shared this form with you. If it did not, use the buttons below.</p>
       <div class="actions-inner" style="position:static;background:none;padding:0;margin-top:0.8rem;">
-        <a class="btn primary" id="wa-again" href="https://wa.me/917010029710">Open WhatsApp again</a>
+        <a class="btn primary" id="wa-again" href="https://api.whatsapp.com/send?phone=917010029710">Open WhatsApp again</a>
+        <a class="btn secondary" id="wa-again-choose" href="https://api.whatsapp.com/send">Send without number (choose chat)</a>
         <button type="button" class="secondary" id="copy-again">Copy answers</button>
       </div>
     </div>
@@ -411,17 +414,19 @@
   <div class="actions" id="sticky-actions">
     <div class="toast" id="toast" role="status"></div>
     <div class="actions-inner">
-      <a class="btn primary" id="send-wa" href="https://wa.me/917010029710">Send answers on WhatsApp</a>
+      <a class="btn primary" id="send-wa" href="https://api.whatsapp.com/send?phone=917010029710">Send answers on WhatsApp</a>
+      <a class="btn secondary" id="send-wa-choose" href="https://api.whatsapp.com/send">Send without number (choose chat)</a>
       <button type="button" class="secondary" id="copy-btn">Copy answers</button>
     </div>
-    <p class="fineprint">This opens WhatsApp with your answers ready to send. You can also copy the answers and paste them. This page can later be moved to the digibillmate domain.</p>
+    <p class="fineprint">Send answers on WhatsApp tries to open a chat with the answers already filled in. If that fails, use Send without number and pick the contact, or copy the answers and paste them. This page can later be moved to the digibillmate domain.</p>
   </div>
 
   <script>
     (function () {
-      // Digits only, with 91 country code. Leave empty to open WhatsApp's share sheet (wa.me/?text=).
+      // Digits only, with 91 country code. Leave empty to omit the phone from links.
       var WA_NUMBER = "917010029710";
-      var MAX_WA_URL = 1800;
+      var MAX_ENCODED_TEXT = 900;
+      var ANDROID_FALLBACK_MS = 1200;
 
       var form = document.getElementById("quiz");
       var toast = document.getElementById("toast");
@@ -429,29 +434,32 @@
       var sticky = document.getElementById("sticky-actions");
       var successText = document.getElementById("success-text");
       var sendLink = document.getElementById("send-wa");
+      var chooseLink = document.getElementById("send-wa-choose");
       var againLink = document.getElementById("wa-again");
+      var chooseAgainLink = document.getElementById("wa-again-choose");
       var lastMessage = "";
+      var fallbackTimer = null;
 
       var labels = {
         name: "Name",
         photo_note: "Photo/logo note",
-        q1: "1. Top 3 profitable services",
-        q2: "2. Prices / packages",
-        q3: "3. Current offers",
-        q4: "4. Customer areas",
-        q5: "5. Pickup or studio only",
-        q6: "6. Capacity (cars/day, coating-PPF/week)",
-        q7: "7. Ceramic/PPF brands",
-        q8: "8. Monthly Google Ads spend",
-        q9: "9. Who manages ads, since when",
-        q10: "10. What's working / not",
-        q11: "11. Standard access to Google Ads?",
-        q12: "12. Is 99911 18227 on WhatsApp? Who answers, when?",
-        q13: "13. Good lead (call / WhatsApp / walk-in)",
-        q14: "14. New Google customers / month",
-        q15: "15. Fix website or one-page site?",
-        q16: "16. Instagram / Facebook links",
-        q17: "17. Logo and before/after photos"
+        q1: "1. Top services",
+        q2: "2. Prices",
+        q3: "3. Offers",
+        q4: "4. Areas",
+        q5: "5. Pickup or studio",
+        q6: "6. Capacity",
+        q7: "7. Brands",
+        q8: "8. Monthly ad spend",
+        q9: "9. Who manages ads",
+        q10: "10. Working / not",
+        q11: "11. Ads account access",
+        q12: "12. WhatsApp / who answers",
+        q13: "13. Good lead",
+        q14: "14. Google customers/month",
+        q15: "15. Website plan",
+        q16: "16. Social links",
+        q17: "17. Logo / photos"
       };
       var labelOrder = ["name","photo_note","q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13","q14","q15","q16","q17"];
 
@@ -470,7 +478,7 @@
       }
 
       function combine(choice, details) {
-        if (choice && details) return choice + " — " + details;
+        if (choice && details) return choice + " - " + details;
         return choice || details || "";
       }
 
@@ -498,31 +506,47 @@
         };
       }
 
+      function sanitize(s) {
+        s = String(s || "");
+        s = s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        s = s.replace(/[\u2018\u2019\u201A\u201B]/g, "'");
+        s = s.replace(/[\u201C\u201D\u201E]/g, '"');
+        s = s.replace(/[\u2013\u2014\u2212]/g, "-");
+        s = s.replace(/\u2026/g, "...");
+        s = s.replace(/\u00A0/g, " ");
+        // Keep printable ASCII plus newlines so encoding stays simple.
+        s = s.replace(/[^\x09\x0A\x0D\x20-\x7E]/g, " ");
+        s = s.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n");
+        s = s.replace(/[ \t]{2,}/g, " ");
+        s = s.replace(/\n{3,}/g, "\n\n");
+        return s.trim();
+      }
+
+      function encodeText(message) {
+        return encodeURIComponent(message);
+      }
+
+      function encodedLength(message) {
+        return encodeText(message).length;
+      }
+
       function buildMessage() {
         var a = answers();
         var lines = ["46 Circuits Ads answers"];
         for (var i = 0; i < labelOrder.length; i++) {
           var key = labelOrder[i];
-          var value = a[key] || "—";
+          var value = sanitize(a[key]);
+          if (!value) continue;
           lines.push(labels[key] + ": " + value);
         }
-        lines.push("Please also send logo and before/after photos on WhatsApp, if you have them.");
+        lines.push("Please also send logo/photos on WhatsApp.");
         return lines.join("\n");
       }
 
-      function waNumber() {
-        return String(WA_NUMBER || "").replace(/\D/g, "");
-      }
-
-      function waUrl(message) {
-        var num = waNumber();
-        var base = num ? "https://wa.me/" + num + "?text=" : "https://wa.me/?text=";
-        return base + encodeURIComponent(message);
-      }
-
-      function trimToUrlLimit(message) {
-        if (waUrl(message).length <= MAX_WA_URL) return message;
-        var note = "\n(truncated — full answers were copied)";
+      function trimToEncodedLimit(message) {
+        message = sanitize(message);
+        if (encodedLength(message) <= MAX_ENCODED_TEXT) return message;
+        var note = "\n(truncated - full answers were copied)";
         var lo = 0;
         var hi = message.length;
         var best = "46 Circuits Ads answers" + note;
@@ -530,9 +554,9 @@
           var mid = (lo + hi) >> 1;
           var cut = message.slice(0, mid);
           var sp = cut.lastIndexOf("\n");
-          if (sp > 40) cut = cut.slice(0, sp);
-          var candidate = cut + note;
-          if (waUrl(candidate).length <= MAX_WA_URL) {
+          if (sp > 20) cut = cut.slice(0, sp);
+          var candidate = sanitize(cut + note);
+          if (encodedLength(candidate) <= MAX_ENCODED_TEXT) {
             best = candidate;
             lo = mid + 1;
           } else {
@@ -540,6 +564,93 @@
           }
         }
         return best;
+      }
+
+      function waNumber() {
+        return String(WA_NUMBER || "").replace(/\D/g, "");
+      }
+
+      function apiUrl(message, withNumber) {
+        var text = "text=" + encodeText(message);
+        var num = withNumber ? waNumber() : "";
+        if (num) return "https://api.whatsapp.com/send?phone=" + num + "&" + text;
+        return "https://api.whatsapp.com/send?" + text;
+      }
+
+      function appUrl(message, withNumber) {
+        var text = "text=" + encodeText(message);
+        var num = withNumber ? waNumber() : "";
+        if (num) return "whatsapp://send?phone=" + num + "&" + text;
+        return "whatsapp://send?" + text;
+      }
+
+      function isAndroid() {
+        return /Android/i.test(navigator.userAgent || "");
+      }
+
+      function navigate(url) {
+        if (window.__waForm && window.__waForm.onNavigate) {
+          window.__waForm.onNavigate(url);
+        }
+        window.location.href = url;
+      }
+
+      function clearFallback() {
+        if (fallbackTimer) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+      }
+
+      function pageLeft() {
+        return document.hidden || document.visibilityState === "hidden";
+      }
+
+      function tryNativeScheme(url) {
+        if (window.__waForm && window.__waForm.onNative) {
+          window.__waForm.onNative(url);
+        }
+        try {
+          var iframe = document.createElement("iframe");
+          iframe.setAttribute("aria-hidden", "true");
+          iframe.tabIndex = -1;
+          iframe.style.cssText = "position:absolute;width:1px;height:1px;left:-9999px;border:0;opacity:0;";
+          iframe.src = url;
+          document.body.appendChild(iframe);
+        } catch (e) {}
+      }
+
+      function openWhatsApp(message, withNumber) {
+        var compact = trimToEncodedLimit(message);
+        var api = apiUrl(compact, withNumber);
+        var app = appUrl(compact, withNumber);
+        if (withNumber) {
+          if (sendLink) sendLink.setAttribute("href", api);
+          if (againLink) againLink.setAttribute("href", api);
+        } else {
+          if (chooseLink) chooseLink.setAttribute("href", api);
+          if (chooseAgainLink) chooseAgainLink.setAttribute("href", api);
+        }
+        if (isAndroid()) {
+          clearFallback();
+          var cancelled = false;
+          function cancelIfOpened() {
+            if (pageLeft()) {
+              cancelled = true;
+              clearFallback();
+            }
+          }
+          document.addEventListener("visibilitychange", cancelIfOpened);
+          window.addEventListener("pagehide", cancelIfOpened);
+          window.addEventListener("blur", cancelIfOpened);
+          tryNativeScheme(app);
+          fallbackTimer = window.setTimeout(function () {
+            fallbackTimer = null;
+            if (!cancelled && !pageLeft()) navigate(api);
+          }, ANDROID_FALLBACK_MS);
+        } else {
+          navigate(api);
+        }
       }
 
       function showToast(msg, isError) {
@@ -598,53 +709,37 @@
         if (done) done(false);
       }
 
-      function showSuccess(text) {
-        successText.textContent = text;
-        success.classList.add("show");
-        sticky.classList.add("hidden");
-        form.classList.add("hidden");
-        success.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-
-      function prepareWhatsApp() {
-        lastMessage = buildMessage();
-        var compact = trimToUrlLimit(lastMessage);
-        copyTextSync(lastMessage);
-        var url = waUrl(compact);
-        sendLink.setAttribute("href", url);
-        againLink.setAttribute("href", url);
-        return { url: url, message: lastMessage, compact: compact };
-      }
-
-      function goToWhatsApp(anchor, event) {
+      function prepareAndOpen(event, withNumber) {
         if (!requireName()) {
           if (event) event.preventDefault();
           return false;
         }
-        var prepared = prepareWhatsApp();
-        // Same-tab navigation works in Android Chrome and in-app browsers
-        // (window.open is often blocked in WhatsApp's webview).
+        lastMessage = buildMessage();
+        copyTextSync(lastMessage);
         if (event) event.preventDefault();
-        window.location.href = prepared.url;
+        openWhatsApp(lastMessage, withNumber);
+        return true;
+      }
+
+      function reopen(event, withNumber) {
+        if (!lastMessage) return prepareAndOpen(event, withNumber);
+        copyTextSync(lastMessage);
+        if (event) event.preventDefault();
+        openWhatsApp(lastMessage, withNumber);
         return true;
       }
 
       sendLink.addEventListener("click", function (event) {
-        goToWhatsApp(sendLink, event);
+        prepareAndOpen(event, true);
       });
-
+      chooseLink.addEventListener("click", function (event) {
+        prepareAndOpen(event, false);
+      });
       againLink.addEventListener("click", function (event) {
-        // Name already collected if they reached the success screen.
-        if (!lastMessage) {
-          goToWhatsApp(againLink, event);
-          return;
-        }
-        var compact = trimToUrlLimit(lastMessage);
-        copyTextSync(lastMessage);
-        var url = waUrl(compact);
-        againLink.setAttribute("href", url);
-        if (event) event.preventDefault();
-        window.location.href = url;
+        reopen(event, true);
+      });
+      chooseAgainLink.addEventListener("click", function (event) {
+        reopen(event, false);
       });
 
       document.getElementById("copy-btn").addEventListener("click", function () {
@@ -665,16 +760,22 @@
 
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        goToWhatsApp(sendLink, e);
+        prepareAndOpen(e, true);
       });
 
       // Expose helpers for automated checks (harmless in production).
       window.__waForm = {
         WA_NUMBER: WA_NUMBER,
+        MAX_ENCODED_TEXT: MAX_ENCODED_TEXT,
+        ANDROID_FALLBACK_MS: ANDROID_FALLBACK_MS,
+        sanitize: sanitize,
         buildMessage: buildMessage,
-        waUrl: waUrl,
-        trimToUrlLimit: trimToUrlLimit,
-        prepareWhatsApp: prepareWhatsApp
+        trimToEncodedLimit: trimToEncodedLimit,
+        encodeText: encodeText,
+        apiUrl: apiUrl,
+        appUrl: appUrl,
+        isAndroid: isAndroid,
+        openWhatsApp: openWhatsApp
       };
     })();
   </script>
